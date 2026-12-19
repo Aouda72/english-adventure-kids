@@ -244,8 +244,8 @@ function missionView() {
   const showLine = data.subtitles || data.muted || run.phase!=='step' || run.hint || !!audioNotice;
   const speaker = run.mission.host ? '🎙️' : host()==='Your Player' ? '🧑🏽' : world.face;
   const promptCopy = showLine ? escapeText(prompt) : step.sample ? 'Listen, then answer out loud.' : 'Listen, then choose.';
-  const micUI = player().checkSpeech && offlineSpeech && window.isSecureContext && active && (step.actions || step.keywords?.length) ?
-    button(recognition?'Listening…':'Check my answer','mic','light',(speakingAudio||recognition?'disabled':'')) : '';
+  const micUI = player().checkSpeech && offlineSpeech && window.isSecureContext && active && (step.starter || step.actions || step.keywords?.length) ?
+    button(recognition?'Listening…':'Check my answer','mic',step.starter?'primary':'light',(speakingAudio||recognition?'disabled':'')) : '';
   let controls = '';
   if (run.phase==='intro') controls = button('Let’s play','step','primary');
   else if (run.phase==='feedback') controls = button(run.index===run.mission.steps.length-1?'Finish mission':'Next','next','primary');
@@ -255,7 +255,7 @@ function missionView() {
       '<strong>'+escapeText(option.label)+'</strong>','pick','choice','data-value="'+index+'"')).join('')+'</div>';
     if (run.hint) controls += '<p class="hint">Look for <strong>'+escapeText(step.answer)+'</strong>.</p>';
   } else {
-    controls = '<div class="actions">'+micUI+button('I said it!','said','primary')+button('Show help','hint','light')+
+    controls = '<div class="actions">'+micUI+button('I said it!','said',step.starter&&micUI?'light':'primary')+button('Show help','hint','light')+
       (step.demo ? button('Watch again','demo','light') : '')+'</div>';
     if (run.hint || player().pace==='guided') controls += '<p class="hint">Try saying <strong>'+escapeText(step.sample)+'</strong> '+button('Hear example','example','plain')+'</p>';
     if (player().pace==='extend') controls += '<p class="hint">'+escapeText(step.extend)+'</p>';
@@ -265,7 +265,9 @@ function missionView() {
       if (step.actions) controls += '<p class="microcopy">Say a command aloud, then tap it to move the player.</p>';
     }
     controls += speakingPortfolio.recordControls();
-    if (!micUI || run.micNotice) controls += '<p class="microcopy">'+escapeText(run.micNotice || 'Say your answer aloud, then tap “I said it!”')+'</p>';
+    const speakInstruction = micUI ? (step.starter ? 'Tap Check my answer, then start with “'+step.starter+'”.' : '') :
+      'Say your answer aloud, then tap “I said it!”';
+    controls += '<p class="microcopy" id="speech-feedback" role="status">'+escapeText(run.micNotice || speakInstruction)+'</p>';
   }
   return '<section class="play-layout"><div class="section-head"><div><p class="eyebrow">'+world.name+'</p><h1>'+escapeText(run.mission.title)+'</h1></div>'+
     button('Missions','missions','light')+'</div><div class="track" role="progressbar" aria-label="Mission progress" aria-valuenow="'+(active?run.index:run.phase==='intro'?0:run.index+1)+'" aria-valuemin="0" aria-valuemax="'+run.mission.steps.length+'"><i style="width:'+((run.phase==='intro'?0:(run.index+(active?0:1)))/run.mission.steps.length*100)+'%"></i></div>'+
@@ -304,7 +306,7 @@ function teacherView() {
   const selected = id => id===teacherWorld?' selected':'';
   return '<section class="panel teacher"><div class="section-head"><h1>Teacher Mode</h1>'+button('Lock and leave','lock','light')+'</div>'+
     '<p>Progress and lesson settings are saved in this browser. '+(storageAvailable?'':'Storage is unavailable on this device. ')+'The game saves progress and, when enabled, recordings in this browser.</p>'+
-    '<p class="microcopy">The optional answer check looks for target words using on-device recognition. It does not grade pronunciation.</p>'+
+    '<p class="microcopy">The optional answer check uses on-device recognition to check target words and phrases. It does not grade pronunciation.</p>'+
     '<div class="teacher-settings"><label>Player<select id="teacher-player">'+names.map((name,index)=>'<option value="'+index+'" '+(index===teacherPlayer?'selected':'')+'>'+name+'</option>').join('')+'</select></label>'+
     '<label>World<select id="teacher-world">'+worlds.map(item=>'<option value="'+item.id+'"'+selected(item.id)+'>'+item.name+'</option>').join('')+'</select></label>'+
     '<label>Speaking prompts<select id="pace"><option value="guided" '+(profile.pace==='guided'?'selected':'')+'>Show a short example</option><option value="extend" '+(profile.pace==='extend'?'selected':'')+'>Ask for more detail</option></select></label>'+
@@ -412,7 +414,8 @@ function sayResponse(response, effect, matched = false) {
     }
     if (run.mission.id==='building-3' && typeof response==='string' && /car|green|three|wheel/i.test(response)) feedback = 'Oh! You’re right!';
     if (step.actions && effect) feedback = 'Thanks for giving the player a command!';
-    if (matched && !step.actions) feedback = 'I heard the target word. Well done!';
+    if (matched && !step.actions) feedback = step.starter ?
+      'You said “'+step.starter+'” and added your explorer name. Well done!' : 'I heard the target word. Well done!';
   }
   run.phase = 'feedback';
   run.feedback = feedback;
@@ -440,22 +443,55 @@ function complete() {
   say(previous?'Great!':'Well done! You earned a star!');
 }
 
+function checkStarter(transcript, starter) {
+  const words = transcript.toLowerCase().match(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu) || [];
+  const target = starter.toLowerCase().split(' ');
+  const fillers = new Set(['um','uh','er']);
+  while (fillers.has(words[0])) words.shift();
+  if (!target.every((word,index)=>words[index]===word)) return 'retry';
+  return words.slice(target.length).some(word=>!fillers.has(word)) ? 'match' : 'finish';
+}
+
 function startMic() {
   if (!player().checkSpeech || !offlineSpeech || speakingAudio || recognition) return;
   const session = new VoiceRecognition();
   const step = stepNow();
   session.lang = 'en-US';
   session.processLocally = true;
-  session.maxAlternatives = 3;
+  session.maxAlternatives = step.starter ? 1 : 3;
+  session.interimResults = !!step.starter;
   recognition = session;
   run.micNotice = 'Listening. Speak when you’re ready.';
   session.onresult = event => {
     if (recognition!==session) return;
+    const result = event.results[event.resultIndex ?? 0];
+    if (!result) return;
+    if (result.isFinal===false) {
+      const status = $('#speech-feedback');
+      if (status && status.textContent!=='I hear you. Finish your answer.') {
+        status.textContent = 'I hear you. Finish your answer.';
+      }
+      return;
+    }
     recognition = null;
-    const alternatives = Array.from(event.results[0],item=>item.transcript);
+    const alternatives = Array.from(result,item=>item.transcript);
     if (!alternatives.some(text=>text.trim())) {
       run.micNotice = 'I didn’t catch that. Try again, show help, or tap “I said it!”';
       render();
+      return;
+    }
+    if (step.starter) {
+      const outcome = checkStarter(alternatives[0],step.starter);
+      if (outcome==='match') {
+        sayResponse(undefined,undefined,true);
+        return;
+      }
+      run.micNotice = outcome==='finish' ? 'Good start. Add your explorer name after “'+step.starter+'”.' :
+        'I didn’t hear “'+step.starter+'”. Try the whole sentence: '+step.sample;
+      run.hint = true;
+      render();
+      say(run.micNotice,true);
+      $('[data-action="mic"]')?.focus({preventScroll:true});
       return;
     }
     if (step.actions) {

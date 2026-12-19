@@ -43,7 +43,7 @@ const worlds = [
   {id:'football', name:'Football Stadium', icon:'⚽', coach:'Coach Max', face:'🧢', badge:'Football Star',
    missions:[
     {title:'Meet Your Coach', icon:'👋', intro:'Hello! Welcome to my football team!', steps:[
-      speak("What’s your explorer name?",'I am Captain Fox.','Invent a nickname for your character, then ask me mine.'),
+      {...speak("What’s your explorer name?",'My name is Captain Fox.','Start with “My name is” and add your explorer nickname.'), starter:'My name is'},
       speak('Do you like football?','Yes, I do.','Tell me why you like it, or name a sport you prefer.',['Yes, I do.','No, I don’t.']),
       speak('What do you like to play?','I like to play football.','Say what you play and who you play with.',['I play football.','I play basketball.'])
     ]},
