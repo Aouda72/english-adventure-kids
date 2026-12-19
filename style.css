@@ -156,3 +156,10 @@ details{margin:.8rem 0}summary{cursor:pointer;font-weight:800}
 .record-list li{padding:.75rem 0;border-top:1px solid var(--line)}
 .record-list audio{display:block;width:min(100%,27rem);margin:.45rem 0}
 .record-link{font-weight:800;color:#4b3489;text-underline-offset:.2em}
+.speech-result{background:#fff;border:2px solid #c9b8ee;border-left-width:7px;border-radius:16px;padding:.85rem 1rem;margin:.75rem 0;box-shadow:var(--shadow)}
+.speech-result h2{margin:0 0 .3rem}
+.speech-result p:last-child{margin-bottom:0}
+.speech-result[data-result="correct"]{background:#e5f7ea;color:#174625;border-color:#328c54}
+.speech-result[data-result="retry"]{background:#fff2d6;color:#633500;border-color:#ad6500}
+.speech-result[data-result="uncertain"],.speech-result[data-result="unchecked"]{background:#edf1f8;color:#273650;border-color:#64748f}
+.speech-example{display:flex;align-items:center;gap:.45rem;flex-wrap:wrap}

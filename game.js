@@ -148,6 +148,11 @@ function cancelMic() {
   const session = recognition;
   recognition = null;
   session.abort();
+  if (run?.starterResult==='listening') {
+    run.starterResult = '';
+    run.micNotice = '';
+    if (page==='play' && run.phase==='step') render();
+  }
 }
 
 function move(destination) {
@@ -237,6 +242,28 @@ function focusForMission() {
   return '';
 }
 
+function starterFeedback(step, micEnabled) {
+  const result = run.starterResult;
+  const headings = {
+    correct:'✓ Correct!',
+    retry:'↻ Try again',
+    uncertain:'Couldn’t check',
+    unchecked:'Answer wasn’t checked',
+    listening:'Listening…'
+  };
+  const enabled = offlineSpeech && window.isSecureContext;
+  const title = headings[result] || (micEnabled ? 'Say the whole sentence' : 'Speech check is off');
+  const message = run.micNotice || (micEnabled ?
+    'Tap Check my answer, then start with “'+step.starter+'”.' :
+    enabled ? 'Ask a grown-up to turn on On-device answer check in Teacher Mode.' :
+      'This browser can’t check your words aloud.');
+  const sample = run.phase==='step' ? '<p class="speech-example"><strong>'+escapeText(step.sample)+'</strong> '+
+      button('Hear example','example','plain')+'</p>' : '';
+  return '<section class="speech-result" data-result="'+(result||'ready')+'">'+
+    '<div id="speech-feedback" role="status" tabindex="-1"><h2>'+title+'</h2><p>'+
+    escapeText(result==='correct'?run.feedback:message)+'</p></div>'+sample+'</section>';
+}
+
 function missionView() {
   const step = stepNow();
   const active = run.phase === 'step';
@@ -244,20 +271,25 @@ function missionView() {
   const showLine = data.subtitles || data.muted || run.phase!=='step' || run.hint || !!audioNotice;
   const speaker = run.mission.host ? '🎙️' : host()==='Your Player' ? '🧑🏽' : world.face;
   const promptCopy = showLine ? escapeText(prompt) : step.sample ? 'Listen, then answer out loud.' : 'Listen, then choose.';
-  const micUI = player().checkSpeech && offlineSpeech && window.isSecureContext && active && (step.starter || step.actions || step.keywords?.length) ?
-    button(recognition?'Listening…':'Check my answer','mic',step.starter?'primary':'light',(speakingAudio||recognition?'disabled':'')) : '';
+  const micEnabled = player().checkSpeech && offlineSpeech && window.isSecureContext;
+  const micUI = micEnabled && active && (step.starter || step.actions || step.keywords?.length) ?
+    button(recognition?'Listening…':step.starter&&run.starterResult?'Check again':'Check my answer',
+      'mic',step.starter?'primary':'light',(speakingAudio||recognition?'disabled':'')) : '';
   let controls = '';
   if (run.phase==='intro') controls = button('Let’s play','step','primary');
-  else if (run.phase==='feedback') controls = button(run.index===run.mission.steps.length-1?'Finish mission':'Next','next','primary');
+  else if (run.phase==='feedback') controls = (step.starter?starterFeedback(step,micEnabled):'')+
+    button(run.index===run.mission.steps.length-1?'Finish mission':'Next','next','primary');
   else if (step.options) {
     controls = '<div class="choice-grid">'+step.options.map((option,index)=>button(
       (focusForMission()==='pass'?'<i class="jersey '+['blue','red','green','yellow'][index]+'"></i>':'<span aria-hidden="true">'+option.icon+'</span>')+
       '<strong>'+escapeText(option.label)+'</strong>','pick','choice','data-value="'+index+'"')).join('')+'</div>';
     if (run.hint) controls += '<p class="hint">Look for <strong>'+escapeText(step.answer)+'</strong>.</p>';
   } else {
-    controls = '<div class="actions">'+micUI+button('I said it!','said',step.starter&&micUI?'light':'primary')+button('Show help','hint','light')+
+    const fallbackLabel = step.starter ? 'Continue without a check' : 'I said it!';
+    controls = (step.starter?starterFeedback(step,micEnabled):'')+
+      '<div class="actions">'+micUI+button(fallbackLabel,'said',step.starter&&micUI?'light':'primary')+button('Show help','hint','light')+
       (step.demo ? button('Watch again','demo','light') : '')+'</div>';
-    if (run.hint || player().pace==='guided') controls += '<p class="hint">Try saying <strong>'+escapeText(step.sample)+'</strong> '+button('Hear example','example','plain')+'</p>';
+    if (!step.starter && (run.hint || player().pace==='guided')) controls += '<p class="hint">Try saying <strong>'+escapeText(step.sample)+'</strong> '+button('Hear example','example','plain')+'</p>';
     if (player().pace==='extend') controls += '<p class="hint">'+escapeText(step.extend)+'</p>';
     if (step.actions || run.hint) {
       const options = step.choices.length?step.choices.slice(0,step.actions?4:2):[step.sample,'I’d like to try again.'];
@@ -265,9 +297,10 @@ function missionView() {
       if (step.actions) controls += '<p class="microcopy">Say a command aloud, then tap it to move the player.</p>';
     }
     controls += speakingPortfolio.recordControls();
-    const speakInstruction = micUI ? (step.starter ? 'Tap Check my answer, then start with “'+step.starter+'”.' : '') :
-      'Say your answer aloud, then tap “I said it!”';
-    controls += '<p class="microcopy" id="speech-feedback" role="status">'+escapeText(run.micNotice || speakInstruction)+'</p>';
+    if (!step.starter) {
+      const speakInstruction = micUI ? '' : 'Say your answer aloud, then tap “I said it!”';
+      controls += '<p class="microcopy" id="speech-feedback" role="status">'+escapeText(run.micNotice || speakInstruction)+'</p>';
+    }
   }
   return '<section class="play-layout"><div class="section-head"><div><p class="eyebrow">'+world.name+'</p><h1>'+escapeText(run.mission.title)+'</h1></div>'+
     button('Missions','missions','light')+'</div><div class="track" role="progressbar" aria-label="Mission progress" aria-valuenow="'+(active?run.index:run.phase==='intro'?0:run.index+1)+'" aria-valuemin="0" aria-valuemax="'+run.mission.steps.length+'"><i style="width:'+((run.phase==='intro'?0:(run.index+(active?0:1)))/run.mission.steps.length*100)+'%"></i></div>'+
@@ -374,6 +407,7 @@ function showStep() {
   run.hint = false;
   run.misses = 0;
   run.micNotice = '';
+  run.starterResult = '';
   run.recordNotice = '';
   audioNotice = '';
   const step = stepNow();
@@ -407,25 +441,30 @@ function sayResponse(response, effect, matched = false) {
   } else {
     run.patterns.push(step.line);
     run.pending = true;
-    if (step.line==="What’s your explorer name?") feedback = 'Nice to meet you!';
+    if (step.starter) {
+      run.starterResult = matched ? 'correct' : 'unchecked';
+      run.micNotice = matched ? '' : 'You can try the microphone next time.';
+      feedback = matched ? 'Correct! You said “'+step.starter+'” and added your explorer name.' :
+        'You continued without checking this answer.';
+    }
     if (step.line==='Do you like football?' && typeof response==='string') {
       if (/\byes\b|\blove\b/i.test(response)) feedback = 'Great to meet another football fan!';
       if (/\bno\b|don.t|do not/i.test(response)) feedback = 'That’s okay. There are lots of sports to try!';
     }
     if (run.mission.id==='building-3' && typeof response==='string' && /car|green|three|wheel/i.test(response)) feedback = 'Oh! You’re right!';
     if (step.actions && effect) feedback = 'Thanks for giving the player a command!';
-    if (matched && !step.actions) feedback = step.starter ?
-      'You said “'+step.starter+'” and added your explorer name. Well done!' : 'I heard the target word. Well done!';
+    if (matched && !step.actions && !step.starter) feedback = 'I heard the target word. Well done!';
   }
   run.phase = 'feedback';
   run.feedback = feedback;
   if (effect) playEffect(effect,typeof response==='object'?response:null);
   render();
   if (effect) playEffect(effect,typeof response==='object'?response:null);
-  $('#announce').textContent = feedback;
-  soundEffect();
+  if (!step.starter) $('#announce').textContent = feedback;
+  if (!step.starter || matched) soundEffect();
   say(feedback);
-  $('[data-action="next"]')?.focus({preventScroll:true});
+  if (step.starter) $('#speech-feedback')?.focus();
+  else $('[data-action="next"]')?.focus({preventScroll:true});
 }
 
 function complete() {
@@ -448,6 +487,10 @@ function checkStarter(transcript, starter) {
   const target = starter.toLowerCase().split(' ');
   const fillers = new Set(['um','uh','er']);
   while (fillers.has(words[0])) words.shift();
+  if (!words.length || words.every(word=>fillers.has(word))) return 'uncertain';
+  const missingLastWord = target.slice(0,-1).every((word,index)=>words[index]===word) &&
+    words[target.length-1]!==target.at(-1);
+  if (missingLastWord) return 'missing-word';
   if (!target.every((word,index)=>words[index]===word)) return 'retry';
   return words.slice(target.length).some(word=>!fillers.has(word)) ? 'match' : 'finish';
 }
@@ -461,13 +504,14 @@ function startMic() {
   session.maxAlternatives = step.starter ? 1 : 3;
   session.interimResults = !!step.starter;
   recognition = session;
-  run.micNotice = 'Listening. Speak when you’re ready.';
+  if (step.starter) run.starterResult = 'listening';
+  run.micNotice = 'Speak when you’re ready.';
   session.onresult = event => {
     if (recognition!==session) return;
     const result = event.results[event.resultIndex ?? 0];
     if (!result) return;
     if (result.isFinal===false) {
-      const status = $('#speech-feedback');
+      const status = $('#speech-feedback p');
       if (status && status.textContent!=='I hear you. Finish your answer.') {
         status.textContent = 'I hear you. Finish your answer.';
       }
@@ -476,7 +520,8 @@ function startMic() {
     recognition = null;
     const alternatives = Array.from(result,item=>item.transcript);
     if (!alternatives.some(text=>text.trim())) {
-      run.micNotice = 'I didn’t catch that. Try again, show help, or tap “I said it!”';
+      if (step.starter) run.starterResult = 'uncertain';
+      run.micNotice = 'I didn’t catch any words. Tap the microphone and try again.';
       render();
       return;
     }
@@ -486,12 +531,18 @@ function startMic() {
         sayResponse(undefined,undefined,true);
         return;
       }
-      run.micNotice = outcome==='finish' ? 'Good start. Add your explorer name after “'+step.starter+'”.' :
-        'I didn’t hear “'+step.starter+'”. Try the whole sentence: '+step.sample;
+      run.starterResult = outcome==='uncertain' ? 'uncertain' : 'retry';
+      const correction = {
+        uncertain:'I didn’t catch any words. Tap the microphone and try again.',
+        finish:'You said “'+step.starter+'”. Now add your explorer name.',
+        'missing-word':'I didn’t hear “'+step.starter.split(' ').at(-1)+'”. Try saying: '+step.sample,
+        retry:'Start with “'+step.starter+'”. Try saying: '+step.sample
+      };
+      run.micNotice = correction[outcome];
       run.hint = true;
       render();
       say(run.micNotice,true);
-      $('[data-action="mic"]')?.focus({preventScroll:true});
+      $('#speech-feedback')?.focus();
       return;
     }
     if (step.actions) {
@@ -516,13 +567,15 @@ function startMic() {
   session.onend = () => {
     if (recognition!==session) return;
     recognition = null;
-    run.micNotice = 'I didn’t catch that. You can try again or tap “I said it!”';
+    if (step.starter) run.starterResult = 'uncertain';
+    run.micNotice = 'I didn’t catch any words. Tap the microphone and try again.';
     run.hint = true;
     render();
   };
   session.onerror = event => {
     if (recognition!==session) return;
     recognition = null;
+    if (step.starter) run.starterResult = 'uncertain';
     run.micNotice = event?.error==='language-not-supported' ?
       'Ask a grown-up to set up English speech recognition in Teacher Mode.' :
       'I couldn’t use speech checking. You can still record an answer or keep playing.';
@@ -594,7 +647,7 @@ document.addEventListener('click', event => {
       const option=(step.choices.length?step.choices:[step.sample,'I’d like to try again.'])[Number(value)];
       if (option==='I’d like to try again.') { say(step.line,true);break; }
       if (step.actions) sayResponse(option,step.actions[option]);
-      else { run.micNotice='Say it aloud, then tap “I said it!”';render();say(option,true); }
+      else { run.micNotice=step.starter?'Say the whole sentence, then check it with the microphone.':'Say it aloud, then tap “I said it!”';render();say(option,true); }
       break;
     }
     case 'repeat': case 'slow': cancelMic();say(currentLine(),action==='slow');break;
